@@ -13,7 +13,6 @@ Instead you should use logging.basicConfig before serve_forever().
 import logging
 import re
 import time
-import curses
 
 from .utils import term_supports_colors
 

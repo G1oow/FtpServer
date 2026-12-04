@@ -6,6 +6,7 @@ venv
 output
 nuitkaHelp.txt
 FtpServer.json
+ftpServer.json
 *.csv
 *.crt
 *.key
@@ -18,4 +19,6 @@ ftpServer.installer
 ftpServer.exe
 .omx
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .claude

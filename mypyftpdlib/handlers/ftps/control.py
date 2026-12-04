@@ -123,6 +123,8 @@ class TLS_FTPHandler(SSLConnectionMixin, FTPHandler):
                 raise ValueError("at least certfile must be specified")
 
             cls.ssl_context = SSL.Context(cls.ssl_protocol)
+            if hasattr(cls.ssl_context, "set_min_proto_version"):
+                cls.ssl_context.set_min_proto_version(SSL.TLS1_2_VERSION)
 
             if not cls.keyfile:
                 cls.keyfile = cls.certfile

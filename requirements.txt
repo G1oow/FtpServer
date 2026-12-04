@@ -1,6 +1,5 @@
-Pillow
-pywin32
-pystray
-pyopenssl
-pyasynchat
-windows-curses
+PySide6-Essentials>=6.12,<6.13
+pyOpenSSL>=26.2,<27
+cryptography>=48,<52
+pyasynchat>=1.0.5; python_version >= "3.12"
+pyasyncore>=1.0.2; python_version >= "3.12"

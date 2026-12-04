@@ -1,3 +1,4 @@
+import csv
 import ftplib
 import io
 import ssl
@@ -5,12 +6,12 @@ import threading
 from contextlib import contextmanager
 
 import pytest
-from OpenSSL import crypto
+from cryptography import x509
 
-import Settings
+import PasswordHash
+import TlsCert
 import UserList
-import myUtils
-from mypyftpdlib.authorizers import DummyAuthorizer
+from Authorizer import AppAuthorizer
 from mypyftpdlib.handlers import FTPHandler, TLS_FTPHandler
 from mypyftpdlib.servers import ThreadedFTPServer
 
@@ -41,11 +42,11 @@ def make_handler(authorizer, base=FTPHandler):
 
 
 def make_authorizer(users):
-    authorizer = DummyAuthorizer()
+    authorizer = AppAuthorizer()
     for username, password, root, perm in users:
         authorizer.add_user(
             username,
-            Settings.Settings.encry2sha256(password),
+            PasswordHash.hash_password(password),
             str(root),
             perm=perm,
         )
@@ -53,29 +54,8 @@ def make_authorizer(users):
 
 
 def write_csv(path, rows, encoding="utf-8-sig"):
-    import csv
-
     with open(path, "w", encoding=encoding, newline="") as file:
         csv.writer(file).writerows(rows)
-
-
-def make_self_signed_cert(tmp_path):
-    key = crypto.PKey()
-    key.generate_key(crypto.TYPE_RSA, 2048)
-    cert = crypto.X509()
-    cert.get_subject().CN = "localhost"
-    cert.set_serial_number(1)
-    cert.gmtime_adj_notBefore(0)
-    cert.gmtime_adj_notAfter(24 * 60 * 60)
-    cert.set_issuer(cert.get_subject())
-    cert.set_pubkey(key)
-    cert.sign(key, "sha256")
-
-    cert_path = tmp_path / "ftpServer.crt"
-    key_path = tmp_path / "ftpServer.key"
-    cert_path.write_bytes(crypto.dump_certificate(crypto.FILETYPE_PEM, cert))
-    key_path.write_bytes(crypto.dump_privatekey(crypto.FILETYPE_PEM, key))
-    return cert_path, key_path
 
 
 def test_plain_ftp_read_write(tmp_path):
@@ -131,7 +111,7 @@ def test_anonymous_read_only_login(tmp_path):
     root = tmp_path / "root"
     root.mkdir()
     (root / "hello.txt").write_text("hello", encoding="utf-8")
-    authorizer = DummyAuthorizer()
+    authorizer = AppAuthorizer()
     authorizer.add_anonymous(str(root), perm=UserList.PERM_READ_ONLY)
 
     with running_server(make_handler(authorizer)) as server:
@@ -167,7 +147,7 @@ def test_multi_user_csv_login_and_isolation(tmp_path, monkeypatch):
     (root_alice / "alice.txt").write_text("alice data", encoding="utf-8")
     (root_bob / "bob.txt").write_text("bob data", encoding="utf-8")
 
-    monkeypatch.setattr(myUtils, "getAppDirectory", lambda: str(tmp_path))
+    monkeypatch.setattr("myUtils.getAppDirectory", lambda: str(tmp_path))
     user_list = UserList.UserList()
     csv_path = tmp_path / "FtpServerUserList.csv"
     write_csv(
@@ -181,11 +161,9 @@ def test_multi_user_csv_login_and_isolation(tmp_path, monkeypatch):
     user_list.load()
     assert len(user_list.userList) == 2
 
-    authorizer = DummyAuthorizer()
+    authorizer = AppAuthorizer()
     for user in user_list.userList:
-        authorizer.add_user(
-            user.userName, user.password, user.path, perm=user.perm
-        )
+        authorizer.add_user(user.userName, user.password, user.path, perm=user.perm)
 
     with running_server(make_handler(authorizer)) as server:
         host, port = server.address
@@ -211,7 +189,11 @@ def test_ftps_control_and_data_channel_are_encrypted(tmp_path):
     root = tmp_path / "root"
     root.mkdir()
     (root / "secret.txt").write_text("encrypted payload", encoding="utf-8")
-    cert_path, key_path = make_self_signed_cert(tmp_path)
+    cert_path = tmp_path / "ftpServer.crt"
+    key_path = tmp_path / "ftpServer.key"
+    TlsCert.generate_tls_cert(cert_path, key_path)
+    assert x509.load_pem_x509_certificate(cert_path.read_bytes()).serial_number > 0
+
     authorizer = make_authorizer(
         [("alice", "secret", root, UserList.PERM_READ_ONLY)]
     )

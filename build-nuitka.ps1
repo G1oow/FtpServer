@@ -63,8 +63,10 @@ $commonArgs = @(
     "--windows-icon-from-ico=.\\ftpServer.ico"
     "--standalone"
     "--lto=yes"
+    "--assume-yes-for-downloads"
     "--python-flag=-O"
-    "--enable-plugin=tk-inter"
+    "--enable-plugin=pyside6"
+    "--include-data-files=.\\ftpServer.ico=ftpServer.ico"
     "--windows-console-mode=disable"
     "--company-name=JARK006"
     "--product-name=ftpServer"
@@ -73,6 +75,14 @@ $commonArgs = @(
     "--file-description=FtpServer Github@JARK006"
     "--copyright=Copyright (C) 2023-2026 Github@JARK006"
 )
+
+$pythonVersion = [version](& python -c "import sys; print('%d.%d' % sys.version_info[:2])")
+if ($pythonVersion -lt [version]"3.13") {
+    $commonArgs += "--mingw64"
+}
+elseif ($pythonVersion -ge [version]"3.13") {
+    $commonArgs += "--msvc=latest"
+}
 
 Write-Host "使用虚拟环境: $env:VIRTUAL_ENV"
 Write-Host "打包版本号: $productVersion"

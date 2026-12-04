@@ -2,7 +2,6 @@
 # Use of this source code is governed by MIT license that can be
 # found in the LICENSE file.
 
-import Settings
 import asynchat
 import errno
 import glob
@@ -1072,10 +1071,10 @@ class FTPHandler(AsyncChat):
     # this is defined earlier
     # log_prefix = '%(remote_ip)s:%(remote_port)s-[%(username)s]'
 
-    def log(self, msg, logfun=logger.info):
+    def log(self, msg, logfun=logger.info, extra=None):
         """Log a message, including additional identifying session data."""
         prefix = self.log_prefix % self.__dict__
-        logfun(f"{prefix} {msg}")
+        logfun(f"{prefix} {msg}", extra=extra)
 
     def logline(self, msg, logfun=logger.debug):
         """Log a line including additional identifying session data.
@@ -1249,7 +1248,7 @@ class FTPHandler(AsyncChat):
         line = f"{cmd}{completedStr(completed)} {filename} {byte2Str(bytes)}"
         if elapsed > 0:
             line += f" {elapsed2Str(elapsed)} {speed2Str((bytes/(2**20))/elapsed)}"
-        self.log(line)
+        self.log(line, extra={"category": "transfer"})
 
     # --- connection
     def _make_eport(self, ip, port):
@@ -1848,7 +1847,7 @@ class FTPHandler(AsyncChat):
                     self.close_when_done()
                 else:
                     self.respond("530 " + msg)
-                self.log(f"用户 '{username}' 登录失败")
+                self.log(f"用户 '{username}' 登录失败", extra={"category": "auth"})
             self.on_login_failed(username, password)
 
         self.del_channel()
@@ -1876,7 +1875,7 @@ class FTPHandler(AsyncChat):
         else:
             self.push(f"230-{msg_login}\r\n")
             self.respond("230 ")
-        self.log(f"用户 '{self.username}' 登录成功")
+        self.log(f"用户 '{self.username}' 登录成功", extra={"category": "auth"})
         self.authenticated = True
         self.password = password
         self.attempted_logins = 0
@@ -1893,8 +1892,6 @@ class FTPHandler(AsyncChat):
             self.respond("503 Login with USER first.")
             return
 
-        if len(line) > 0 :
-            line = Settings.Settings.encry2sha256(line)
 
         try:
             self.authorizer.validate_authentication(self.username, line, self)
