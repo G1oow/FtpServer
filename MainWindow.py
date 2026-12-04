@@ -10,14 +10,10 @@ from PySide6.QtGui import QAction, QCloseEvent, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QComboBox,
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
-    QFormLayout,
-    QGridLayout,
-    QGroupBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -27,20 +23,26 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QRadioButton,
+    QSizePolicy,
     QSpinBox,
     QSystemTrayIcon,
+    QTabWidget,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
+import LogView
 import myUtils
 import NetworkInfo
 import PasswordHash
 import ServerController
 import Settings
 import SingleInstance
+import SpeedTest
+import Theme
 import TlsCert
+import TransferDashboard
 import UserList
 import WinPlatform
 from LogBridge import LogEmitter
@@ -48,31 +50,54 @@ from LogBridge import LogEmitter
 logger = logging.getLogger("ftpserver")
 
 
+def _apply_pill_state(widget: QWidget, running: bool) -> None:
+    """Repaint a widget after flipping the dynamic state property."""
+    widget.setProperty("state", "running" if running else "idle")
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+    widget.update()
+
+
 class HelpDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("帮助")
-        self.resize(700, 560)
+        self.resize(760, 620)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 20)
+        layout.setSpacing(14)
+        title = QLabel("使用帮助", self)
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
         browser = QTextBrowser(self)
+        browser.setObjectName("docView")
         browser.setOpenExternalLinks(True)
         browser.setPlainText(myUtils.helpTips)
-        layout.addWidget(browser)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        layout.addWidget(browser, 1)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        close_button = QPushButton("关闭", self)
+        close_button.setProperty("variant", "outline")
+        close_button.clicked.connect(self.reject)
+        buttons.addWidget(close_button)
+        layout.addLayout(buttons)
 
 
 class AboutDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("关于")
-        self.setMinimumWidth(430)
+        self.setMinimumWidth(440)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 20)
+        layout.setSpacing(6)
         title = QLabel(f"{myUtils.appLabel} {myUtils.appVersion}", self)
-        title.setStyleSheet("font-size: 18px; font-weight: bold;")
+        title.setObjectName("brandTitle")
         layout.addWidget(title)
-        layout.addWidget(QLabel(f"开发者: {myUtils.appAuthor}", self))
+        author = QLabel(f"开发者 {myUtils.appAuthor}", self)
+        author.setObjectName("cardCaption")
+        layout.addWidget(author)
+        layout.addSpacing(10)
         links = QTextBrowser(self)
         links.setOpenExternalLinks(True)
         links.setHtml(
@@ -83,9 +108,13 @@ class AboutDialog(QDialog):
         )
         links.setMaximumHeight(150)
         layout.addWidget(links)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok, parent=self)
-        buttons.accepted.connect(self.accept)
-        layout.addWidget(buttons)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        ok_button = QPushButton("确定", self)
+        ok_button.setProperty("variant", "primary")
+        ok_button.clicked.connect(self.accept)
+        buttons.addWidget(ok_button)
+        layout.addLayout(buttons)
 
 
 class MainWindow(QMainWindow):
@@ -99,6 +128,7 @@ class MainWindow(QMainWindow):
         single_instance: SingleInstance.SingleInstance | None = None,
     ) -> None:
         super().__init__()
+        Theme.apply_theme()
         self._settings = settings
         self._user_list = user_list
         self._controller = controller
@@ -108,7 +138,8 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle(myUtils.windowsTitle)
         self.setWindowIcon(app_icon)
-        self.setMinimumSize(720, 560)
+        self.setMinimumSize(980, 680)
+        self.resize(1140, 780)
         self._build_ui(app_icon)
         log_emitter.message.connect(self._append_log)
         self._refresh_tips()
@@ -118,117 +149,262 @@ class MainWindow(QMainWindow):
     # --- UI construction
 
     def _build_ui(self, app_icon: QIcon) -> None:
-        central = QWidget(self)
+        central = Theme.GlowBackground(self)
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self._build_header(app_icon))
 
-        toolbar = QHBoxLayout()
-        self.start_button = QPushButton("开启", self)
-        self.start_button.clicked.connect(self.start_server)
-        self.stop_button = QPushButton("停止", self)
-        self.stop_button.clicked.connect(self.stop_server)
-        self.pick_dir_button = QPushButton("选择目录", self)
-        self.pick_dir_button.clicked.connect(self._pick_directory)
-        self.directory_combo = QComboBox(self)
-        self.directory_combo.setEditable(True)
-        self.directory_combo.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
-        self.directory_combo.setMinimumWidth(300)
-        self.delete_dir_button = QPushButton("X", self)
-        self.delete_dir_button.setFixedWidth(32)
-        self.delete_dir_button.clicked.connect(self._delete_directory)
-        help_button = QPushButton("帮助", self)
-        help_button.clicked.connect(self._show_help)
-        about_button = QPushButton("关于", self)
-        about_button.clicked.connect(self._show_about)
+        content = QWidget(central)
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(24, 16, 24, 22)
+        content_layout.setSpacing(0)
+        self.tabs = QTabWidget(content)
+        self.tabs.setObjectName("mainTabs")
+        self.tabs.addTab(self._build_service_tab(), "服务控制")
+        self.tabs.addTab(self._build_monitor_tab(), "传输监控")
+        content_layout.addWidget(self.tabs, 1)
+        root.addWidget(content, 1)
 
-        toolbar.addWidget(self.start_button)
-        toolbar.addWidget(self.stop_button)
-        toolbar.addWidget(self.pick_dir_button)
-        toolbar.addWidget(self.directory_combo, 1)
-        toolbar.addWidget(self.delete_dir_button)
-        toolbar.addWidget(help_button)
-        toolbar.addWidget(about_button)
-        root.addLayout(toolbar)
-
-        settings_layout = QGridLayout()
-        settings_layout.addWidget(self._build_user_group(), 0, 0)
-        settings_layout.addWidget(self._build_port_group(), 0, 1)
-        settings_layout.addWidget(self._build_encoding_group(), 0, 2)
-        settings_layout.addWidget(self._build_permission_group(), 0, 3)
-        self.auto_start_checkbox = QCheckBox("下次打开软件后自动\n隐藏窗口并启动服务", self)
-        self.auto_start_checkbox.setChecked(self._settings.isAutoStartServer)
-        settings_layout.addWidget(self.auto_start_checkbox, 0, 4)
-        root.addLayout(settings_layout)
-
-        self.tips_text = QPlainTextEdit(self)
-        self.tips_text.setReadOnly(True)
-        self.tips_text.setMaximumBlockCount(200)
-        self.tips_text.setMinimumHeight(100)
-        self.tips_text.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.tips_text.customContextMenuRequested.connect(self._tips_context_menu)
-        root.addWidget(self.tips_text)
-
-        self.log_text = QPlainTextEdit(self)
-        self.log_text.setReadOnly(True)
-        self.log_text.setMaximumBlockCount(1000)
-        root.addWidget(self.log_text, 1)
-
-        self.status_label = QLabel("服务未运行", self)
-        self.statusBar().addWidget(self.status_label)
+        self._active_transfers = 0
+        self._current_speed = 0.0
+        self._running = False
+        self.transfer_dashboard.summary_changed.connect(self._on_transfer_summary)
 
         self._load_settings_to_controls()
         self._setup_tray(app_icon)
 
-    def _build_user_group(self) -> QGroupBox:
-        group = QGroupBox("用户", self)
-        form = QFormLayout(group)
-        self.user_name_edit = QLineEdit(self)
-        self.user_name_edit.setMinimumWidth(150)
-        self.password_edit = QLineEdit(self)
-        self.password_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.password_edit.setMinimumWidth(150)
-        self.password_edit.textEdited.connect(self._on_password_edited)
-        form.addRow("用户", self.user_name_edit)
-        form.addRow("密码", self.password_edit)
-        return group
+    def _build_header(self, app_icon: QIcon) -> QFrame:
+        header = QFrame(self)
+        header.setObjectName("appHeader")
+        header.setFixedHeight(60)
+        layout = QHBoxLayout(header)
+        layout.setContentsMargins(24, 0, 20, 0)
+        layout.setSpacing(12)
 
-    def _build_port_group(self) -> QGroupBox:
-        group = QGroupBox("端口", self)
-        form = QFormLayout(group)
-        self.ipv4_port_spin = QSpinBox(self)
-        self.ipv6_port_spin = QSpinBox(self)
+        mark = QLabel(header)
+        mark.setFixedSize(26, 26)
+        mark.setPixmap(app_icon.pixmap(26, 26))
+        layout.addWidget(mark)
+
+        title = QLabel(myUtils.appLabel, header)
+        title.setObjectName("brandTitle")
+        layout.addWidget(title)
+
+        badge = QLabel(myUtils.appVersion, header)
+        badge.setObjectName("versionBadge")
+        layout.addWidget(badge)
+        layout.addStretch(1)
+
+        self._status_pill = QFrame(header)
+        self._status_pill.setObjectName("statusPill")
+        pill_layout = QHBoxLayout(self._status_pill)
+        pill_layout.setContentsMargins(11, 5, 13, 5)
+        pill_layout.setSpacing(7)
+        self._status_dot = QFrame(self._status_pill)
+        self._status_dot.setObjectName("statusDot")
+        self._status_dot.setFixedSize(8, 8)
+        self.status_label = QLabel("服务未运行", self._status_pill)
+        self.status_label.setObjectName("statusText")
+        pill_layout.addWidget(self._status_dot)
+        pill_layout.addWidget(self.status_label)
+        layout.addWidget(self._status_pill)
+
+        help_button = QPushButton("帮助", header)
+        help_button.setProperty("variant", "ghost")
+        help_button.setProperty("size", "sm")
+        help_button.clicked.connect(self._show_help)
+        layout.addWidget(help_button)
+
+        about_button = QPushButton("关于", header)
+        about_button.setProperty("variant", "ghost")
+        about_button.setProperty("size", "sm")
+        about_button.clicked.connect(self._show_about)
+        layout.addWidget(about_button)
+        return header
+
+    def _build_service_tab(self) -> QWidget:
+        page = QWidget(self)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 16, 0, 0)
+        layout.setSpacing(14)
+
+        columns = QHBoxLayout()
+        columns.setSpacing(14)
+        columns.addWidget(self._build_share_card(page), 3)
+        columns.addWidget(self._build_service_card(page), 4)
+        layout.addLayout(columns)
+        layout.addWidget(self._build_address_card(page))
+        layout.addWidget(self._build_log_card(page), 1)
+        return page
+
+    def _build_monitor_tab(self) -> QWidget:
+        page = QWidget(self)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 16, 0, 0)
+        layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        title = QLabel("实时传输监控", page)
+        title.setObjectName("pageTitle")
+        caption = QLabel("每 500ms 刷新", page)
+        caption.setObjectName("cardCaption")
+        self.speed_test_button = QPushButton("测速…", page)
+        self.speed_test_button.setProperty("variant", "outline")
+        self.speed_test_button.clicked.connect(self._open_speed_test)
+        header.addWidget(title)
+        header.addWidget(caption)
+        header.addStretch(1)
+        header.addWidget(self.speed_test_button)
+        layout.addLayout(header)
+
+        self.transfer_dashboard = TransferDashboard.TransferDashboard(
+            self._controller.transfer_monitor, page
+        )
+        layout.addWidget(self.transfer_dashboard, 1)
+        return page
+
+    def _build_share_card(self, parent: QWidget) -> Theme.Card:
+        card = Theme.Card("共享目录", "选择对局域网开放的本机文件夹", parent)
+
+        self.directory_combo = QComboBox(card)
+        self.directory_combo.setEditable(True)
+        self.directory_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.directory_combo.setMinimumWidth(220)
+        self.pick_dir_button = QPushButton("选择", card)
+        self.pick_dir_button.clicked.connect(self._pick_directory)
+        self.delete_dir_button = QPushButton("移除", card)
+        self.delete_dir_button.setProperty("variant", "ghost")
+        self.delete_dir_button.clicked.connect(self._delete_directory)
+        directory_row = QHBoxLayout()
+        directory_row.setSpacing(8)
+        directory_row.addWidget(self.directory_combo, 1)
+        directory_row.addWidget(self.pick_dir_button)
+        directory_row.addWidget(self.delete_dir_button)
+        card.add_layout(directory_row)
+
+        self.user_name_edit = QLineEdit(card)
+        self.user_name_edit.setMinimumWidth(140)
+        self.password_edit = QLineEdit(card)
+        self.password_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.password_edit.setMinimumWidth(140)
+        self.password_edit.textEdited.connect(self._on_password_edited)
+        fields = QHBoxLayout()
+        fields.setSpacing(12)
+        fields.addWidget(self._field("用户名", self.user_name_edit), 1)
+        fields.addWidget(self._field("密码", self.password_edit), 1)
+        card.add_layout(fields)
+        card.add_stretch()
+        return card
+
+    def _build_service_card(self, parent: QWidget) -> Theme.Card:
+        card = Theme.Card("服务设置", "端口、编码与默认权限", parent)
+
+        self.start_button = QPushButton("开启", card)
+        self.start_button.setProperty("variant", "primary")
+        self.start_button.clicked.connect(self.start_server)
+        card.add_header_action(self.start_button)
+
+        self.stop_button = QPushButton("停止", card)
+        self.stop_button.setProperty("variant", "danger")
+        self.stop_button.clicked.connect(self.stop_server)
+        card.add_header_action(self.stop_button)
+
+        self.ipv4_port_spin = QSpinBox(card)
+        self.ipv6_port_spin = QSpinBox(card)
         for spin in (self.ipv4_port_spin, self.ipv6_port_spin):
             spin.setRange(0, 65535)
             spin.setSpecialValueText("禁用")
-        form.addRow("IPv4端口", self.ipv4_port_spin)
-        form.addRow("IPv6端口", self.ipv6_port_spin)
-        return group
+        ports = QHBoxLayout()
+        ports.setSpacing(12)
+        ports.addWidget(self._field("IPv4 端口", self.ipv4_port_spin), 1)
+        ports.addWidget(self._field("IPv6 端口", self.ipv6_port_spin), 1)
+        card.add_layout(ports)
 
-    def _build_encoding_group(self) -> QGroupBox:
-        group = QGroupBox("编码", self)
-        layout = QVBoxLayout(group)
-        self.utf8_radio = QRadioButton("UTF-8 编码", self)
-        self.gbk_radio = QRadioButton("GBK 编码", self)
+        self.utf8_radio = QRadioButton("UTF-8", card)
+        self.gbk_radio = QRadioButton("GBK", card)
         self.encoding_group = QButtonGroup(self)
         self.encoding_group.addButton(self.utf8_radio)
         self.encoding_group.addButton(self.gbk_radio)
-        layout.addWidget(self.utf8_radio)
-        layout.addWidget(self.gbk_radio)
-        return group
 
-    def _build_permission_group(self) -> QGroupBox:
-        group = QGroupBox("权限", self)
-        layout = QVBoxLayout(group)
-        self.readwrite_radio = QRadioButton("读写", self)
-        self.readonly_radio = QRadioButton("只读", self)
+        self.readwrite_radio = QRadioButton("读写", card)
+        self.readonly_radio = QRadioButton("只读", card)
         self.permission_group = QButtonGroup(self)
         self.permission_group.addButton(self.readwrite_radio)
         self.permission_group.addButton(self.readonly_radio)
-        layout.addWidget(self.readwrite_radio)
-        layout.addWidget(self.readonly_radio)
-        return group
+
+        modes = QHBoxLayout()
+        modes.setSpacing(12)
+        modes.addWidget(
+            self._field("编码", self._segmented([self.utf8_radio, self.gbk_radio], card)),
+            1,
+        )
+        modes.addWidget(
+            self._field("权限", self._segmented([self.readwrite_radio, self.readonly_radio], card)),
+            1,
+        )
+        card.add_layout(modes)
+
+        self.auto_start_checkbox = Theme.ToggleSwitch(card)
+        self.auto_start_checkbox.setChecked(self._settings.isAutoStartServer)
+        auto_hint = QLabel("下次打开软件后自动隐藏窗口并启动服务", card)
+        auto_hint.setObjectName("cardCaption")
+        auto_row = QHBoxLayout()
+        auto_row.setSpacing(10)
+        auto_row.addWidget(self.auto_start_checkbox)
+        auto_row.addWidget(auto_hint, 1)
+        card.add_layout(auto_row)
+        card.add_stretch()
+        return card
+
+    def _build_address_card(self, parent: QWidget) -> Theme.Card:
+        card = Theme.Card("访问地址", "右键可复制，局域网内其他设备用这些地址连接", parent)
+        self.tips_text = QPlainTextEdit(card)
+        self.tips_text.setObjectName("tipsBox")
+        self.tips_text.setReadOnly(True)
+        self.tips_text.setMaximumBlockCount(200)
+        self.tips_text.setFixedHeight(100)
+        self.tips_text.setFont(Theme.mono_font(9.0))
+        self.tips_text.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tips_text.customContextMenuRequested.connect(self._tips_context_menu)
+        card.add(self.tips_text)
+        return card
+
+    def _build_log_card(self, parent: QWidget) -> Theme.Card:
+        card = Theme.Card("运行日志", "关键事件与传输记录", parent)
+        self.log_view = LogView.LogView(card)
+        card.add(self.log_view, 1)
+        return card
+
+    def _field(self, label: str, widget: QWidget) -> QWidget:
+        """Stack a caption above a control, as the design system's form field."""
+        holder = QWidget(self)
+        holder.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        caption = QLabel(label, holder)
+        caption.setObjectName("fieldLabel")
+        layout.addWidget(caption)
+        layout.addWidget(widget)
+        return holder
+
+    def _segmented(self, buttons: list[QRadioButton], parent: QWidget) -> QFrame:
+        """Group exclusive radios into a pill-shaped segmented control."""
+        frame = QFrame(parent)
+        frame.setObjectName("segmented")
+        frame.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        layout = QHBoxLayout(frame)
+        layout.setContentsMargins(3, 3, 3, 3)
+        layout.setSpacing(3)
+        for button in buttons:
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            layout.addWidget(button)
+        return frame
 
     def _setup_tray(self, app_icon: QIcon) -> None:
         self.tray_icon = QSystemTrayIcon(app_icon, self)
@@ -262,6 +438,9 @@ class MainWindow(QMainWindow):
         self.directory_combo.clear()
         self.directory_combo.addItems(self._settings.directoryList)
         self.directory_combo.setCurrentIndex(0)
+        line_edit = self.directory_combo.lineEdit()
+        if line_edit is not None:
+            line_edit.setCursorPosition(0)
         self.user_name_edit.setText(self._settings.userName)
         self.password_edit.setText("******" if self._settings.userPassword else "")
         self.ipv4_port_spin.setValue(self._settings.IPv4Port)
@@ -307,8 +486,10 @@ class MainWindow(QMainWindow):
         return True
 
     def _set_running(self, running: bool) -> None:
+        self._running = running
         self.start_button.setEnabled(not running)
         self.stop_button.setEnabled(running)
+        self.speed_test_button.setEnabled(running)
         for widget in (
             self.user_name_edit,
             self.password_edit,
@@ -323,7 +504,29 @@ class MainWindow(QMainWindow):
             self.delete_dir_button,
         ):
             widget.setEnabled(not running)
-        self.status_label.setText("服务运行中" if running else "服务未运行")
+        self._update_status()
+
+    def _on_transfer_summary(self, active_count: int, speed: float) -> None:
+        self._active_transfers = active_count
+        self._current_speed = speed
+        self._update_status()
+
+    def _update_status(self) -> None:
+        if self._running:
+            text = (
+                f"服务运行中 · 任务 {self._active_transfers} · "
+                f"{TransferDashboard.format_speed(self._current_speed)}"
+            )
+        else:
+            text = "服务未运行"
+        self.status_label.setText(text)
+        for widget in (self._status_pill, self._status_dot, self.status_label):
+            _apply_pill_state(widget, self._running)
+        if hasattr(self, "tray_icon"):
+            tooltip = myUtils.windowsTitle
+            if self._running:
+                tooltip = f"{tooltip}\n{text}"
+            self.tray_icon.setToolTip(tooltip)
 
     def _refresh_tips(self) -> None:
         snapshot = NetworkInfo.get_local_network_info(
@@ -373,10 +576,11 @@ class MainWindow(QMainWindow):
             self._set_running(False)
             return
 
+        self.transfer_dashboard.reset_view()
         self._set_running(True)
         if self._user_list.isEmpty():
             logger.info(
-                "用户: %s\n权限: %s\n编码: %s\n目录: %s",
+                "用户: %s | 权限: %s | 编码: %s | 目录: %s",
                 self._settings.userName or "匿名访问(anonymous)",
                 "只读" if self._settings.isReadOnly else "读写",
                 "GBK" if self._settings.isGBK else "UTF-8",
@@ -469,8 +673,21 @@ class MainWindow(QMainWindow):
         self.activateWindow()
         self.raise_()
 
-    def _append_log(self, message: str) -> None:
-        self.log_text.appendPlainText(message)
+    def _open_speed_test(self) -> None:
+        if not self._controller.is_running():
+            QMessageBox.information(self, "服务未运行", "请先开启服务后再测速。")
+            return
+        SpeedTest.SpeedTestDialog(self._controller, self).exec()
+
+    def _append_log(
+        self,
+        levelno: int,
+        levelname: str,
+        timestamp: str,
+        message: str,
+        category: str,
+    ) -> None:
+        self.log_view.append_record(levelno, levelname, timestamp, message, category)
 
     def _tips_context_menu(self, position: QPoint) -> None:
         menu = QMenu(self.tips_text)

@@ -21,6 +21,7 @@ import myUtils
 import ServerController
 import Settings
 import SingleInstance
+import Theme
 import UserList
 
 appLabel = "FTP文件服务器"
@@ -56,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setQuitOnLastWindowClosed(False)
     icon = myUtils.load_app_icon()
     app.setWindowIcon(icon)
+    Theme.apply_theme(app)
 
     emitter = LogBridge.LogEmitter()
     LogBridge.setup_logging(emitter)
