@@ -1,15 +1,30 @@
-"""Bridge Python logging records into Qt signals."""
+"""Bridge Python logging records into structured Qt signals."""
 
 from __future__ import annotations
 
 import logging
 import sys
+import time
 
 from PySide6.QtCore import QObject, Signal
 
+GUI_CATEGORIES = frozenset({"transfer", "auth"})
+
 
 class LogEmitter(QObject):
-    message = Signal(str)
+    """Qt signal carrier for one formatted log record."""
+
+    message = Signal(int, str, str, str, str)
+
+
+def should_emit_to_gui(record: logging.LogRecord) -> bool:
+    """Return True when a record is useful in the compact GUI log panel."""
+    if record.name == "ftpserver" or record.name.startswith("ftpserver."):
+        return True
+    category = str(getattr(record, "category", ""))
+    if record.name.startswith("pyftpdlib"):
+        return record.levelno >= logging.WARNING or category in GUI_CATEGORIES
+    return record.levelno >= logging.WARNING
 
 
 class QtLogHandler(logging.Handler):
@@ -19,7 +34,22 @@ class QtLogHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            self.emitter.message.emit(self.format(record))
+            if not should_emit_to_gui(record):
+                return
+            message = record.getMessage()
+            if record.exc_info:
+                formatter = self.formatter if self.formatter is not None else logging.Formatter()
+                trace = formatter.formatException(record.exc_info)
+                message = f"{message}\n{trace}" if message else trace
+            timestamp = time.strftime("%H:%M:%S", time.localtime(record.created))
+            category = str(getattr(record, "category", ""))
+            self.emitter.message.emit(
+                record.levelno,
+                record.levelname,
+                timestamp,
+                message,
+                category,
+            )
         except Exception:  # noqa: BLE001
             self.handleError(record)
 
@@ -45,3 +75,4 @@ def setup_logging(emitter: LogEmitter, level: int = logging.INFO) -> None:
         console = logging.StreamHandler()
         console.setFormatter(formatter)
         root.addHandler(console)
+        ftp_logger.addHandler(console)
