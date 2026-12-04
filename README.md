@@ -31,6 +31,28 @@ Windows 文件管理器对 `显式 FTPS` 支持不佳，推荐使用开源客户
 
 ---
 
+## 📊 传输监控与测速
+
+主窗口的“传输监控”标签页每 500 ms 刷新一次，实时显示当前总速度、活动任务数、本次累计上传/下载、采样峰值和最近 60 秒速度曲线。活动任务表会列出方向、文件名、进度、已传输字节、实时速度、控制/数据端口和客户端地址；下载任务按文件大小显示百分比，上传任务在总大小未知时只显示已传输字节，不伪造进度。最近完成表最多保留 5 条记录，包含大小、平均速度和用时。
+
+“测速…”按钮提供两种模式：
+
+### 本机回环自测
+
+通过完整的 FTP/FTPS 服务栈在本机传输测试数据，用于评估服务端处理上限。可选 64 / 256 / 512 / 1024 MiB 和下载/上传方向，结果包含平均速度、采样峰值和用时。
+
+> 回环测试不经过网卡，结果不代表真实内网带宽，不能当作局域网最大速度。
+
+### 局域网实测
+
+1. 在“局域网实测”页选择文件大小并生成测速文件（默认 256 MiB，最大 1 GiB）。
+2. 复制生成的 `ftp://IP:端口/FtpServer_SpeedTest_...bin` 地址，用手机或另一台电脑下载。
+3. 回到“传输监控”页观察真实速度；测速传输会以 ⚡ 标记，并在完成后显示平均速度与用时。
+
+生成前会检查磁盘剩余空间并额外预留 64 MiB。测速文件可在对话框内删除。所有速度单位均为 MiB/s（1 MiB = 1024 × 1024 字节）。
+
+---
+
 ## 👥 多用户配置
 
 *一般单人使用时，只需在软件主页面设置用户名和密码即可。如果需要开放给多人使用，可以按以下步骤建立多个用户，分配不同的读写权限和根目录。*
@@ -113,7 +135,7 @@ python -m pytest -q
 
 ```powershell
 python -m ruff check .
-python -m mypy Settings.py UserList.py PasswordHash.py Authorizer.py NetworkInfo.py TlsCert.py ServerController.py LogBridge.py WinPlatform.py SingleInstance.py MainWindow.py ftpServer.py
+python -m mypy Theme.py Settings.py UserList.py PasswordHash.py Authorizer.py NetworkInfo.py TlsCert.py ServerController.py LogBridge.py WinPlatform.py SingleInstance.py MainWindow.py ftpServer.py
 ```
 
 CI 在 `main`/`dev` 分支的推送和 PR 上运行，覆盖 Python 3.11、3.13、3.14；推送 `v*` 标签会触发 Release 工作流，使用 Nuitka 构建并发布 `ftpServer.exe` 与独立版压缩包。

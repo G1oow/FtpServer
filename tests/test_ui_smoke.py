@@ -5,6 +5,7 @@ import MainWindow
 import myUtils
 import ServerController
 import Settings
+import SpeedTest
 import UserList
 from LogBridge import LogEmitter
 
@@ -39,10 +40,30 @@ def test_main_window_has_expected_controls(window):
     assert window.status_label.text() == "服务未运行"
 
 
+def test_main_window_has_monitor_tab_and_dashboard(window):
+    assert window.tabs.count() == 2
+    assert window.tabs.tabText(0) == "服务控制"
+    assert window.tabs.tabText(1) == "传输监控"
+    assert window.transfer_dashboard is not None
+    assert window.speed_test_button.text() == "测速…"
+    assert window.speed_test_button.isEnabled() is False
+    assert window.log_view.document().maximumBlockCount() == 1000
+
+
 def test_start_button_state_can_toggle(window):
     window._set_running(True)
     assert window.start_button.isEnabled() is False
     assert window.stop_button.isEnabled() is True
+    assert window.speed_test_button.isEnabled() is True
+    assert window.status_label.text().startswith("服务运行中")
     window._set_running(False)
     assert window.start_button.isEnabled() is True
     assert window.stop_button.isEnabled() is False
+    assert window.speed_test_button.isEnabled() is False
+    assert window.status_label.text() == "服务未运行"
+
+
+def test_speed_test_dialog_disabled_without_running_service(window, qtbot):
+    dialog = SpeedTest.SpeedTestDialog(window._controller, window)
+    qtbot.addWidget(dialog)
+    assert dialog.tabs.isEnabled() is False

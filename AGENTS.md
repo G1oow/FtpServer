@@ -11,7 +11,12 @@ ftpServer.py          # 主入口：Qt 应用启动、单实例、日志初始�
 ├── TlsCert.py         # 自签名证书生成/移除
 ├── PasswordHash.py    # scrypt 密码哈希与旧版 ENCRY 兼容
 ├── Authorizer.py      # DummyAuthorizer 密码校验扩展
-├── LogBridge.py       # logging -> Qt 信号桥接
+├── LogBridge.py       # logging -> Qt 结构化信号桥接
+├── Theme.py           # 设计令牌、QSS 与共享卡片/开关控件
+├── LogView.py         # 深色高对比日志面板与传输高亮
+├── TransferMonitor.py # 线程安全传输统计与监控 DTP 处理器
+├── TransferDashboard.py # 传输监控仪表盘与 60 秒速度曲线
+├── SpeedTest.py       # 回环/局域网测速与测速对话框
 ├── WinPlatform.py     # 注册表开机启动、旧快捷方式清理
 ├── SingleInstance.py  # QLocalServer 单实例控制
 ├── Settings.py        # 持久化配置 (JSON)
@@ -40,6 +45,8 @@ python -m pytest -q
 
 ## 编码风格与命名约定
 遵循当前代码风格：使用 4 空格缩进，新写或修改的逻辑尽量补充类型标注；函数和局部变量使用 `snake_case`，类名使用 `PascalCase`。保留现有模块命名方式，如 `Settings.py`、`UserList.py`。优先抽取小型辅助函数，避免继续堆积超长内联逻辑；统一复用 `logging.getLogger("ftpserver")`；无明确必要不要新增第三方依赖。
+
+界面颜色一律取 `Theme.py` 的设计令牌（`FG_*`、`SURFACE*`、`ACCENT*`、`*_NOTE_*`），不要在控件里写死十六进制色值；卡片用 `Theme.Card`，开关用 `Theme.ToggleSwitch`，保持与参考设计语言（近黑底、alpha 描边、靛蓝薄涂强调色）一致。
 
 ## 测试规范
 仓库使用 `pytest`，测试位于 `tests/`，文件命名采用 `test_*.py`。新增逻辑时，应同步补充对应测试；涉及界面改动时，尽量把可测试的纯逻辑从 Qt/Tkinter 代码中拆出来。测试覆盖配置持久化、多用户 CSV 解析、FTP/FTPS 登录与文件传输等服务流程。
