@@ -1,0 +1,2 @@
+-r requirements.txt
+Nuitka[onefile]>=4.4,<4.5

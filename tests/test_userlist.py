@@ -2,9 +2,9 @@ import csv
 
 import pytest
 
-import Settings
-import UserList
 import myUtils
+import PasswordHash
+import UserList
 
 
 @pytest.fixture
@@ -79,14 +79,22 @@ def test_validate_row_rejects_missing_directory(user_list, tmp_path):
     ) is None
 
 
+def test_validate_row_rejects_file_as_root(user_list, tmp_path):
+    file_path = tmp_path / "not-a-directory.txt"
+    file_path.write_text("x", encoding="utf-8")
+    assert user_list.validateRow(
+        ["alice", "pw", "readonly", str(file_path)], 1, ""
+    ) is None
+
+
 def test_validate_row_hashes_password_and_normalizes_permissions(user_list, tmp_path):
     node = user_list.validateRow(
         [" alice ", " secret ", " readwrite ", f" {tmp_path} "], 1, ""
     )
     assert node is not None
     assert node.userName == "alice"
-    assert node.password == Settings.Settings.encry2sha256("secret")
-    assert node.password.startswith("ENCRY")
+    assert node.password.startswith("SCRYPT$")
+    assert PasswordHash.verify_password("secret", node.password)
     assert node.perm == UserList.PERM_READ_WRITE
     assert node.path == str(tmp_path)
 
@@ -111,7 +119,7 @@ def test_load_utf8_bom_csv(user_list, tmp_path):
     assert user_list.userNameSet == {"alice", "bob"}
     assert user_list.userList[0].perm == UserList.PERM_READ_ONLY
     assert user_list.userList[1].perm == UserList.PERM_READ_WRITE
-    assert user_list.userList[0].password == Settings.Settings.encry2sha256("secret")
+    assert PasswordHash.verify_password("secret", user_list.userList[0].password)
 
 
 def test_load_gbk_csv(user_list, tmp_path):
@@ -126,6 +134,7 @@ def test_load_gbk_csv(user_list, tmp_path):
     assert len(user_list.userList) == 1
     assert user_list.userList[0].userName == "张三"
     assert user_list.userList[0].perm == UserList.PERM_READ_ONLY
+    assert PasswordHash.verify_password("密码123", user_list.userList[0].password)
 
 
 def test_load_skips_invalid_and_duplicate_rows(user_list, tmp_path):

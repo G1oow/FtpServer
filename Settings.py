@@ -1,22 +1,27 @@
-import os
-import sys
 import json
-import hashlib
 import logging
-import myUtils
+import os
+import tempfile
 from typing import Any
+
+import myUtils
+import PasswordHash
 
 logger = logging.getLogger("ftpserver")
 
+
 class Settings:
+    """Application settings with strict loading and atomic persistence."""
+
     encryPasswordPrefix = "ENCRY"
     defaultUserName = "JARK006"
     defaultUserPassword = ""
+    CONFIG_FILENAME = "FtpServer.json"
+    LEGACY_CONFIG_FILENAME = "ftpServer.json"
 
     def __init__(self) -> None:
         self.appDirectory = myUtils.getAppDirectory()
-
-        self.savePath = os.path.join(self.appDirectory, "ftpServer.json")
+        self.savePath = os.path.join(self.appDirectory, self.CONFIG_FILENAME)
 
         self.directoryList: list[str] = [self.appDirectory]
         self.userName: str = Settings.defaultUserName
@@ -26,75 +31,82 @@ class Settings:
         self.isGBK: bool = True
         self.isReadOnly: bool = True
         self.isAutoStartServer: bool = False
+        self.permitForeignAddresses: bool = False
+        self.permitPrivilegedPorts: bool = False
         self.load()
 
     @staticmethod
     def encry2sha256(input_string: str) -> str:
-        if len(input_string) == 0:
-            return ""
+        """Legacy API retained for old tests and configuration values."""
+        return PasswordHash.legacy_sha256(input_string)
 
-        salt = "JARK006_FTP_SERVER_SALT"
-        sha256_hash = hashlib.sha256()
-        sha256_hash.update((input_string + salt).encode("utf-8"))
-        return Settings.encryPasswordPrefix + sha256_hash.hexdigest().upper()
+    @staticmethod
+    def _valid_port(value: Any, default: int) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            return default
+        if not 0 <= value <= 65535:
+            return default
+        return value
 
-    def load(self):
-        if not os.path.exists(self.savePath):
+    @staticmethod
+    def _valid_bool(value: Any, default: bool) -> bool:
+        return value if isinstance(value, bool) else default
+
+    def _read_path(self) -> str | None:
+        if os.path.exists(self.savePath):
+            return self.savePath
+        legacy_path = os.path.join(self.appDirectory, self.LEGACY_CONFIG_FILENAME)
+        if os.path.exists(legacy_path):
+            return legacy_path
+        return None
+
+    def load(self) -> None:
+        config_path = self._read_path()
+        if config_path is None:
             return
 
         try:
-            with open(self.savePath, "r", encoding="utf-8") as file:
+            with open(config_path, "r", encoding="utf-8") as file:
                 variables = json.load(file)
+            if not isinstance(variables, dict):
+                raise TypeError("配置根节点必须是 JSON 对象")
 
-            self.directoryList = variables.get("directoryList", [self.appDirectory])
-            self.userName = variables.get("userName", Settings.defaultUserName)
-            self.userPassword = variables.get("userPassword", Settings.defaultUserPassword)
-            self.IPv4Port = variables.get("IPv4Port", 21)
-            self.IPv6Port = variables.get("IPv6Port", 0)
-            self.isGBK = variables.get("isGBK", True)
-            self.isReadOnly = variables.get("isReadOnly", True)
-            self.isAutoStartServer = variables.get("isAutoStartServer", False)
-
-            # 检查变量类型
-            if not isinstance(self.directoryList, list):
+            directory_list = variables.get("directoryList", [self.appDirectory])
+            if not isinstance(directory_list, list):
+                directory_list = [self.appDirectory]
+            self.directoryList = [d for d in directory_list if isinstance(d, str) and d][:20]
+            if not self.directoryList:
                 self.directoryList = [self.appDirectory]
-                logger.warning(f"directoryList 类型错误，已恢复默认：[{self.appDirectory}]")
-            else:
-                self.directoryList = [d for d in self.directoryList if isinstance(d, str) and d]
-                if not self.directoryList:
-                    self.directoryList = [self.appDirectory]
-                    logger.warning(f"directoryList 无有效条目，已恢复默认：[{self.appDirectory}]")
-            if not isinstance(self.userName, str):
-                self.userName = Settings.defaultUserName
-                logger.warning(f"userName 类型错误，已恢复默认：{self.userName}")
-            if not isinstance(self.userPassword, str):
-                self.userPassword = Settings.defaultUserPassword
-                logger.warning(f"userPassword 类型错误，已恢复默认：{self.userPassword}")
-            if not isinstance(self.IPv4Port, int):
-                self.IPv4Port = 21
-                logger.warning(f"IPv4Port 类型错误，已恢复默认：{self.IPv4Port}")
-            if not isinstance(self.IPv6Port, int):
-                self.IPv6Port = 0
-                logger.warning(f"IPv6Port 类型错误，已恢复默认：{self.IPv6Port}")
-            if not isinstance(self.isGBK, bool):
-                self.isGBK = True
-                logger.warning(f"isGBK 类型错误，已恢复默认：{self.isGBK}")
-            if not isinstance(self.isReadOnly, bool):
-                self.isReadOnly = True
-                logger.warning(f"isReadOnly 类型错误，已恢复默认：{self.isReadOnly}")
-            if not isinstance(self.isAutoStartServer, bool):
-                self.isAutoStartServer = False
-                logger.warning(f"isAutoStartServer 类型错误，已恢复默认：{self.isAutoStartServer}")
 
-        except Exception as e:
-            logger.error(f"设置文件读取异常: {self.savePath}\n{e}")
-            return
+            user_name = variables.get("userName", Settings.defaultUserName)
+            self.userName = user_name if isinstance(user_name, str) else Settings.defaultUserName
+            user_password = variables.get("userPassword", Settings.defaultUserPassword)
+            self.userPassword = (
+                user_password if isinstance(user_password, str) else Settings.defaultUserPassword
+            )
+            self.IPv4Port = self._valid_port(variables.get("IPv4Port", 21), 21)
+            self.IPv6Port = self._valid_port(variables.get("IPv6Port", 0), 0)
+            self.isGBK = self._valid_bool(variables.get("isGBK", True), True)
+            self.isReadOnly = self._valid_bool(variables.get("isReadOnly", True), True)
+            self.isAutoStartServer = self._valid_bool(
+                variables.get("isAutoStartServer", False), False
+            )
+            self.permitForeignAddresses = self._valid_bool(
+                variables.get("permitForeignAddresses", False), False
+            )
+            self.permitPrivilegedPorts = self._valid_bool(
+                variables.get("permitPrivilegedPorts", False), False
+            )
 
-    def save(self):
-        """保存前确保调用 updateSettingVars() 或其他函数进行参数检查"""
+            if os.path.normcase(config_path) != os.path.normcase(self.savePath):
+                logger.info("检测到旧配置文件，正在迁移为 %s", self.CONFIG_FILENAME)
+                self.save()
+        except (OSError, ValueError, TypeError) as e:
+            logger.error("设置文件读取异常: %s\n%s", config_path, e)
 
+    def save(self) -> None:
+        """Persist settings atomically; callers must validate values first."""
         self.directoryList = self.directoryList[:20]
-
         variables: dict[str, Any] = {
             "directoryList": self.directoryList,
             "userName": self.userName,
@@ -104,10 +116,28 @@ class Settings:
             "isGBK": self.isGBK,
             "isReadOnly": self.isReadOnly,
             "isAutoStartServer": self.isAutoStartServer,
+            "permitForeignAddresses": self.permitForeignAddresses,
+            "permitPrivilegedPorts": self.permitPrivilegedPorts,
         }
+        temp_path = ""
         try:
-            with open(self.savePath, "w", encoding="utf-8") as file:
-                json.dump(variables, file, ensure_ascii=False, indent=4)
-        except Exception as e:
-            logger.error(f"设置文件保存异常: {self.savePath}\n{e}")
-            return
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=os.path.dirname(self.savePath),
+                prefix=".FtpServer-",
+                suffix=".tmp",
+                delete=False,
+            ) as temp_file:
+                temp_path = temp_file.name
+                json.dump(variables, temp_file, ensure_ascii=False, indent=4)
+                temp_file.flush()
+                os.fsync(temp_file.fileno())
+            os.replace(temp_path, self.savePath)
+        except (OSError, ValueError, TypeError) as e:
+            logger.error("设置文件保存异常: %s\n%s", self.savePath, e)
+            if temp_path and os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    pass
