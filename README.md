@@ -87,3 +87,16 @@ Windows文件管理器对 `显式FTPS` 支持不佳，推荐使用开源客户�
 2. [tkinter](https://docs.python.org/3/library/tkinter.html)
 3. [pystray](https://github.com/moses-palmer/pystray)
 4. [Pillow](https://github.com/python-pillow/Pillow)
+
+---
+
+## 🧪 自动化测试
+
+测试位于 `tests/`，基于 `pytest`，覆盖配置读写、多用户 CSV 解析、FTP/FTPS 登录与文件传输流程。
+
+```powershell
+python -m pip install -r requirements.txt pytest
+python -m pytest -q
+```
+
+CI 在 `main`/`dev` 分支的推送和 PR 上运行；推送 `v*` 标签会触发 Release 工作流，使用 Nuitka 构建并发布 `ftpServer.exe` 与独立版压缩包。

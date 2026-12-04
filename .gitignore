@@ -4,7 +4,6 @@ dist
 env
 venv
 output
-tests
 nuitkaHelp.txt
 FtpServer.json
 *.csv
@@ -18,4 +17,5 @@ ftpServer.dist
 ftpServer.installer
 ftpServer.exe
 .omx
+.pytest_cache/
 .claude

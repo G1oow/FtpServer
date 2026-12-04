@@ -318,8 +318,8 @@ def is_internal_ip(ip_str: str) -> bool:
     net_A = 10  # ip_into_int("10.255.255.255") >> 24
     net_B = 2753  # ip_into_int("172.31.255.255") >> 20
     net_C = 49320  # ip_into_int("192.168.255.255") >> 16
-    net_ISP = 43518  # ip_into_int("100.127.255.255") >> 22
-    net_DHCP = 401  # ip_into_int("169.254.255.255") >> 16
+    net_ISP = 401  # ip_into_int("100.127.255.255") >> 22
+    net_DHCP = 43518  # ip_into_int("169.254.255.255") >> 16
     return (
         ip_int >> 24 == net_A
         or ip_int >> 20 == net_B
